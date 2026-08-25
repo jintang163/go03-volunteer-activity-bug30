@@ -26,6 +26,8 @@ func (m *MemoryStore) CreateUser(_ context.Context, u model.User) (model.User, e
 	if u.Status == "" {
 		u.Status = model.UserActive
 	}
+	// 写入边界深拷贝 Skills，与活动 RequiredSkills 的处理保持一致，避免存储层与调用方共享切片底层数组。
+	u.Skills = cloneStrings(u.Skills)
 	m.users[u.ID] = u
 	m.usersByName[name] = u.ID
 	m.persist()
@@ -80,6 +82,11 @@ func (m *MemoryStore) UpdateUser(_ context.Context, u model.User) (model.User, e
 	}
 	u.Username = old.Username
 	u.DisplayName = sanitizeDisplayName(u.DisplayName)
+	// 写入边界深拷贝 Skills：此前直接 m.users[u.ID] = u 时，Skills 切片底层数组仍与调用方传入的
+	// req.Skills 共享。UpdateProfile 接口返回成功后，调用方继续修改原请求里的技能数组，会直接污染
+	// 存储层持久化的状态，等于绕过更新接口改写数据库。此处克隆后断开共享，保存状态只随本次写入快照
+	// 固化，与活动 RequiredSkills 的写入边界处理保持一致。
+	u.Skills = cloneStrings(u.Skills)
 	m.users[u.ID] = u
 	m.persist()
 	return u, nil
